@@ -253,7 +253,8 @@ unsafe fn get_text(h: HWND) -> String {
 unsafe fn log_line(h: HWND, s: &str) {
     let cur = GetWindowTextLengthW(h);
     SendMessageW(h, EM_SETSEL, WPARAM(cur as usize), LPARAM(cur as isize));
-    let mut w: Vec<u16> = format!("{s}\r\n").encode_utf16().collect();
+    // EM_REPLACESEL 要求 NUL 结尾，否则会读到堆上的残留内容
+    let mut w: Vec<u16> = format!("{s}\r\n").encode_utf16().chain([0]).collect();
     SendMessageW(
         h,
         EM_REPLACESEL,
@@ -667,8 +668,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
 
             let l1 = ctl!(hwnd, "STATIC", t!("1. 目标组合键（逗号分隔，例如 ctrl+shift+f）", "1. Target keys (comma-separated, e.g. ctrl+shift+f)"), child, 0, 16, 12, 528, 18, 0);
             let btn_lang = ctl!(hwnd, "BUTTON", "中文 / English", child | C_WS_TABSTOP, 0, 560, 9, 104, 24, ID_LANG);
-            let edit_keys = ctl!(hwnd, "EDIT", "", edit_style, C_WS_EX_CLIENTEDGE, 16, 34, 536, 26, ID_KEYS);
-            let btn_detect = ctl!(hwnd, "BUTTON", t!("检测冲突", "Detect conflicts"), child | C_WS_TABSTOP, 0, 560, 34, 104, 26, ID_DETECT);
+            let edit_keys = ctl!(hwnd, "EDIT", "", edit_style, C_WS_EX_CLIENTEDGE, 16, 34, 516, 26, ID_KEYS);
+            let btn_detect = ctl!(hwnd, "BUTTON", t!("检测冲突", "Detect conflicts"), child | C_WS_TABSTOP, 0, 540, 34, 124, 26, ID_DETECT);
             let l2 = ctl!(hwnd, "STATIC", t!("2. 检测结果（勾选需要接管的组合键）", "2. Results (tick what to claim)"), child, 0, 16, 72, 440, 18, 0);
             let btn_check_stolen = ctl!(hwnd, "BUTTON", t!("勾选全部被抢占项", "Tick all stolen"), child | C_WS_TABSTOP, 0, 498, 68, 166, 26, ID_CHECK_STOLEN);
             let list = ctl!(hwnd, "SysListView32", "", child | C_WS_BORDER | C_LVS_REPORT | C_LVS_SINGLESEL, C_WS_EX_CLIENTEDGE, 16, 96, 648, 170, ID_LIST);
