@@ -210,6 +210,16 @@ sudo apt install gcc-mingw-w64-x86-64
 cargo build --release --target x86_64-pc-windows-gnu
 ```
 
+## Tests
+
+```bash
+cargo test --release --lib
+```
+
+CI 每次构建都跑一遍：热键解析、进程列表归一化、配置解析与写出往返、默认值（`ctrl+shift+f`、JetBrains 进程表）、界面语言判定；随后启动 GUI 抓中英两张图，并断言窗口标题语言正确——语言失效或默认值被改动都会让构建失败。
+
+CI runs these on every push (`hotkey parsing, process list, config round-trip, defaults, language mapping`), then launches the GUI, captures both language variants and asserts the window title matches the selected language, so a broken i18n or a changed default fails the build.
+
 ## License
 
 [MIT](LICENSE)

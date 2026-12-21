@@ -346,15 +346,19 @@ pub fn set_lang(l: Lang) {
     LANG_EN.store(l == Lang::En, Ordering::Relaxed);
 }
 
-/// 系统显示语言（用户语言）：中文系返回 Zh，其余一律 En。
-pub fn system_lang() -> Lang {
-    let id = unsafe { GetUserDefaultUILanguage() };
+/// 由 LANGID 判定界面语言：中文（简/繁/港）返回 Zh，其余一律 En。
+pub fn lang_from_id(id: u16) -> Lang {
     const LANG_CHINESE: u16 = 0x04;
     if id & 0x03FF == LANG_CHINESE {
         Lang::Zh
     } else {
         Lang::En
     }
+}
+
+/// 系统显示语言（用户语言）。
+pub fn system_lang() -> Lang {
+    lang_from_id(unsafe { GetUserDefaultUILanguage() })
 }
 
 /// 按配置定语言：auto 跟随系统，zh/en 强制。
@@ -474,12 +478,9 @@ impl Config {
         c
     }
 
-    pub fn save(&self) -> std::io::Result<()> {
-        let p = Self::path();
-        if let Some(dir) = p.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        let body = format!(
+    /// 配置文件正文。抽出来是为了能在测试里做「写出再读回」的往返验证。
+    pub fn to_ini(&self) -> String {
+        format!(
             "# keyclaim 配置\n\
              # keys   —— 目标组合键，逗号分隔，例如 ctrl+shift+f, ctrl+alt+m\n\
              # procs  —— 仅当前台进程属于这些进程时接管\n\
@@ -496,8 +497,15 @@ impl Config {
             self.autostart as u8,
             self.tray as u8,
             self.lang
-        );
-        std::fs::write(p, body)
+        )
+    }
+
+    pub fn save(&self) -> std::io::Result<()> {
+        let p = Self::path();
+        if let Some(dir) = p.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        std::fs::write(p, self.to_ini())
     }
 }
 
@@ -573,5 +581,228 @@ pub fn set_autostart(enable: bool) -> Result<(), String> {
         set_run_value(AUTOSTART_KEY, Some(&val))
     } else {
         set_run_value(AUTOSTART_KEY, None)
+    }
+}
+
+// ---------------------------------------------------------------- 测试
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // ---- 默认值：这些是产品承诺，改动必须同步 README 与发布包 ----
+
+    #[test]
+    fn default_keys_is_ctrl_shift_f() {
+        assert_eq!(DEFAULT_KEYS, "ctrl+shift+f");
+        let h = parse_hotkey(DEFAULT_KEYS).expect("默认组合键必须可解析");
+        assert_eq!(h.mods, 1 | 2);
+        assert_eq!(h.vk, 'F' as u32);
+        assert_eq!(h.label(), "Ctrl+Shift+F");
+    }
+
+    #[test]
+    fn default_procs_cover_jetbrains() {
+        let procs = split_procs(DEFAULT_PROCS);
+        assert!(procs.iter().any(|p| p == "idea64.exe"));
+        assert!(procs.iter().any(|p| p == "java.exe"));
+        assert!(procs.iter().all(|p| *p == p.to_ascii_lowercase()));
+    }
+
+    // ---- 热键解析 ----
+
+    #[test]
+    fn parse_hotkey_reads_modifiers_and_key() {
+        let h = parse_hotkey("ctrl+alt+f").unwrap();
+        assert_eq!((h.mods, h.vk), (1 | 4, 'F' as u32));
+
+        let h = parse_hotkey("Win+Shift+M").unwrap();
+        assert_eq!((h.mods, h.vk), (8 | 2, 'M' as u32));
+
+        let h = parse_hotkey("ctrl+shift+1").unwrap();
+        assert_eq!((h.mods, h.vk), (3, '1' as u32));
+    }
+
+    #[test]
+    fn parse_hotkey_accepts_brace_and_function_keys() {
+        let h = parse_hotkey("{f4}").unwrap();
+        assert_eq!((h.mods, h.vk), (0, 0x73));
+        assert_eq!(h.label(), "F4");
+
+        let h = parse_hotkey("alt+f12").unwrap();
+        assert_eq!(h.vk, 0x7B);
+        assert_eq!(h.label(), "Alt+F12");
+
+        // 修饰键别名与控制键正名
+        assert_eq!(parse_hotkey("control+x").unwrap().mods, 1);
+        assert_eq!(parse_hotkey("menu+x").unwrap().mods, 4);
+        assert_eq!(parse_hotkey("meta+x").unwrap().mods, 8);
+    }
+
+    #[test]
+    fn parse_hotkey_rejects_garbage() {
+        assert!(parse_hotkey("").is_none());
+        assert!(parse_hotkey("ctrl+").is_none());
+        assert!(parse_hotkey("foo").is_none());
+        assert!(parse_hotkey("f0").is_none());
+        assert!(parse_hotkey("f25").is_none());
+        assert!(parse_hotkey("ctrl+ab").is_none());
+    }
+
+    #[test]
+    fn parse_hotkey_list_keeps_order_and_reports_bad_items() {
+        let v = parse_hotkey_list("ctrl+shift+f, ,foo; alt+x\ttab");
+        let raw: Vec<&str> = v.iter().map(|(s, _)| s.as_str()).collect();
+        assert_eq!(raw, vec!["ctrl+shift+f", "foo", "alt+x", "tab"]);
+        assert!(v[0].1.is_some());
+        assert!(v[1].1.is_none(), "非法项要保留原文以便界面提示");
+        assert!(v[2].1.is_some());
+        assert!(v[3].1.is_some(), "tab 是合法单键");
+    }
+
+    #[test]
+    fn label_covers_named_keys() {
+        assert_eq!(vk_name(0x1B), "Esc");
+        assert_eq!(vk_name(0x0D), "Enter");
+        assert_eq!(vk_name(0x2C), "PrintScreen");
+        assert_eq!(vk_name(0x7777), "VK(0x7777)");
+        assert!(vk_name(0x88).starts_with("VK(0x"));
+    }
+
+    #[test]
+    fn mod_vks_follows_bit_order() {
+        assert_eq!(mod_vks(0), Vec::<u16>::new());
+        assert_eq!(mod_vks(1 | 2 | 4 | 8).len(), 4);
+        assert_eq!(mod_vks(2)[0], VK_SHIFT.0);
+    }
+
+    // ---- 进程列表 ----
+
+    #[test]
+    fn split_procs_normalizes() {
+        assert_eq!(
+            split_procs(" IDEA64.EXE , ,java.exe "),
+            vec!["idea64.exe".to_string(), "java.exe".to_string()]
+        );
+        assert!(split_procs("  ").is_empty());
+    }
+
+    // ---- 配置 ----
+
+    #[test]
+    fn config_defaults_are_sane() {
+        let c = Config::default();
+        assert_eq!(c.keys, DEFAULT_KEYS);
+        assert_eq!(c.procs, DEFAULT_PROCS);
+        assert_eq!(c.lang, "auto");
+        assert!(!c.autostart);
+        assert!(c.tray);
+    }
+
+    #[test]
+    fn config_parses_all_known_keys() {
+        let c = Config::parse(
+            "# 注释行\n\
+             ; 另一种注释\n\
+             keys = ctrl+shift+f, ctrl+alt+m\n\
+             procs = idea64.exe, java.exe\n\
+             autostart = 1\n\
+             tray = 0\n\
+             lang = EN\n",
+        );
+        assert_eq!(c.keys, "ctrl+shift+f, ctrl+alt+m");
+        assert_eq!(c.procs, "idea64.exe, java.exe");
+        assert!(c.autostart);
+        assert!(!c.tray);
+        assert_eq!(c.lang, "en", "lang 统一转小写");
+    }
+
+    #[test]
+    fn config_without_lang_follows_system() {
+        // 0.1.x 的配置没有 lang 键，升级后应回到 auto 而不是锁死语言
+        let c = Config::parse("keys = ctrl+shift+f\nprocs = java.exe\n");
+        assert_eq!(c.lang, "auto");
+    }
+
+    #[test]
+    fn config_ignores_junk_and_empty_values() {
+        let c = Config::parse("这行没有等号\nkeys =\nprocs =   \nunknown = 1\ntray = maybe\n");
+        assert_eq!(c.keys, DEFAULT_KEYS, "空值不该覆盖默认");
+        assert_eq!(c.procs, DEFAULT_PROCS);
+        assert!(!c.tray, "非真值按 false 处理");
+    }
+
+    #[test]
+    fn config_truthy_accepts_common_spellings() {
+        for v in ["1", "true", "YES", "on", " On "] {
+            assert!(truthy(v), "{v} 应视为真");
+        }
+        for v in ["0", "false", "no", "off", ""] {
+            assert!(!truthy(v), "{v} 应视为假");
+        }
+    }
+
+    #[test]
+    fn config_handles_bom_and_crlf() {
+        let c = Config::parse("\u{feff}keys = ctrl+shift+f\r\nlang = zh\r\n");
+        assert_eq!(c.keys, "ctrl+shift+f");
+        assert_eq!(c.lang, "zh");
+    }
+
+    #[test]
+    fn config_round_trips_through_ini() {
+        let c = Config {
+            keys: "ctrl+shift+f, alt+m".into(),
+            procs: "idea64.exe, java.exe".into(),
+            autostart: true,
+            tray: false,
+            lang: "en".into(),
+        };
+        let text = c.to_ini();
+        assert!(text.contains("keys = ctrl+shift+f, alt+m"));
+        assert!(text.contains("lang = en"), "写出时必须带上 lang");
+
+        let back = Config::parse(&text);
+        assert_eq!(back.keys, c.keys);
+        assert_eq!(back.procs, c.procs);
+        assert_eq!(back.autostart, c.autostart);
+        assert_eq!(back.tray, c.tray);
+        assert_eq!(back.lang, c.lang);
+    }
+
+    // ---- 界面语言 ----
+
+    #[test]
+    fn lang_from_id_maps_chinese_variants() {
+        assert_eq!(lang_from_id(0x0804), Lang::Zh, "zh-CN");
+        assert_eq!(lang_from_id(0x0404), Lang::Zh, "zh-TW");
+        assert_eq!(lang_from_id(0x0C04), Lang::Zh, "zh-HK");
+    }
+
+    #[test]
+    fn lang_from_id_defaults_to_english() {
+        assert_eq!(lang_from_id(0x0409), Lang::En, "en-US");
+        assert_eq!(lang_from_id(0x0411), Lang::En, "ja-JP");
+        assert_eq!(lang_from_id(0x0407), Lang::En, "de-DE");
+    }
+
+    #[test]
+    fn apply_lang_honours_config() {
+        apply_lang(&Config {
+            lang: "en".into(),
+            ..Config::default()
+        });
+        assert_eq!(lang(), Lang::En);
+        apply_lang(&Config {
+            lang: "zh".into(),
+            ..Config::default()
+        });
+        assert_eq!(lang(), Lang::Zh);
+        apply_lang(&Config::default());
+        assert_eq!(lang(), system_lang(), "auto 跟随系统");
+        set_lang(Lang::En);
+        assert_eq!(lang(), Lang::En);
+        set_lang(Lang::Zh);
+        assert_eq!(lang(), Lang::Zh);
     }
 }

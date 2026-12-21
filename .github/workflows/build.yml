@@ -20,11 +20,19 @@ jobs:
       - name: Build
         run: cargo build --release --verbose
 
+      # 单元测试：热键解析、配置解析、默认值、语言判定
+      - name: Test
+        run: cargo test --release --lib
+
       # 抓一张真实界面图，README 里引用的就是 docs/ui.png
       - name: Capture UI screenshot
         run: |
-          pwsh -File scripts/capture-ui.ps1 -Exe target/release/keyclaim-gui.exe -Out docs/ui.png -Lang zh
-          pwsh -File scripts/capture-ui.ps1 -Exe target/release/keyclaim-gui.exe -Out docs/ui-en.png -Lang en
+          # 中文界面：标题里不能出现英文串，否则说明 lang 没生效
+          pwsh -File scripts/capture-ui.ps1 -Exe target/release/keyclaim-gui.exe -Out docs/ui.png -Lang zh `
+            -ExpectTitle "KeyClaim" -RejectTitle "hotkey"
+          # 英文界面：标题必须是英文
+          pwsh -File scripts/capture-ui.ps1 -Exe target/release/keyclaim-gui.exe -Out docs/ui-en.png -Lang en `
+            -ExpectTitle "hotkey conflict detector"
 
       - name: Commit screenshot
         if: github.event_name == 'push'

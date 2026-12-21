@@ -20,7 +20,11 @@ param(
     [string]$ClassName = "KeyClaimMain",
     [int]$TimeoutSec = 30,
     # UI language to capture: zh | en | auto. Written to config.ini before launch.
-    [string]$Lang = "zh"
+    [string]$Lang = "zh",
+    # Assert the window title contains this text (regression check for i18n).
+    [string]$ExpectTitle = "",
+    # Assert the window title does NOT contain this text.
+    [string]$RejectTitle = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -124,6 +128,17 @@ try {
         [UiShot]::ListWindows() | Select-Object -First 40 | ForEach-Object { Write-Host "  $_" }
         throw "window class '$ClassName' not found within ${TimeoutSec}s"
     }
+
+    $sb = New-Object System.Text.StringBuilder 512
+    $null = [UiShot]::GetWindowTextW($hwnd, $sb, 512)
+    $title = $sb.ToString()
+    if ($ExpectTitle -and $title -notlike "*$ExpectTitle*") {
+        throw "window title '$title' is missing expected text '$ExpectTitle'"
+    }
+    if ($RejectTitle -and $title -like "*$RejectTitle*") {
+        throw "window title '$title' unexpectedly contains '$RejectTitle' (wrong UI language?)"
+    }
+    Write-Host "window title: $title"
 
     # give STATIC/EDIT/SysListView32 a moment to paint
     Start-Sleep -Milliseconds 1500
