@@ -2,7 +2,7 @@
 PackageIdentifier: __IDENTIFIER__
 PackageVersion: __VERSION__
 PackageLocale: zh-CN
-Publisher: Huang Junjie
+Publisher: HuangJunjie
 PublisherUrl: https://github.com/__OWNER__
 PublisherSupportUrl: https://github.com/__REPO__/issues
 PackageName: KeyClaim

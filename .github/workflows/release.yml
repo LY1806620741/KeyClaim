@@ -43,9 +43,10 @@ jobs:
         shell: pwsh
         run: |
           $v = "${{ steps.ver.outputs.version }}"
-          New-Item -ItemType Directory -Path dist -Force | Out-Null
+          New-Item -ItemType Directory -Path dist/scripts -Force | Out-Null
           Copy-Item target/release/keyclaim-gui.exe, target/release/keyclaim.exe dist/
-          Copy-Item scripts/install.ps1, scripts/uninstall.ps1, README.md, LICENSE dist/
+          Copy-Item scripts/install.ps1, scripts/uninstall.ps1 dist/scripts/
+          Copy-Item README.md, LICENSE dist/
           $zip = "keyclaim-$v-windows-x64.zip"
           Compress-Archive -Path dist/* -DestinationPath $zip -Force
           $h = (Get-FileHash $zip -Algorithm SHA256).Hash
