@@ -52,6 +52,30 @@ public static class UiShot {
 
     [DllImport("user32.dll")]
     public static extern bool SetProcessDPIAware();
+
+    public delegate bool EnumProc(IntPtr hWnd, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    public static extern bool EnumWindows(EnumProc cb, IntPtr lParam);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern int GetClassNameW(IntPtr hWnd, System.Text.StringBuilder sb, int n);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern int GetWindowTextW(IntPtr hWnd, System.Text.StringBuilder sb, int n);
+
+    public static string[] ListWindows() {
+        var list = new System.Collections.Generic.List<string>();
+        EnumWindows(delegate(IntPtr h, IntPtr l) {
+            var c = new System.Text.StringBuilder(256);
+            GetClassNameW(h, c, c.Capacity);
+            var t = new System.Text.StringBuilder(256);
+            GetWindowTextW(h, t, t.Capacity);
+            list.Add(c.ToString() + " | " + t.ToString());
+            return true;
+        }, IntPtr.Zero);
+        return list.ToArray();
+    }
 }
 "@
 
@@ -74,11 +98,16 @@ try {
     $hwnd = [IntPtr]::Zero
     $deadline = (Get-Date).AddSeconds($TimeoutSec)
     while ((Get-Date) -lt $deadline) {
-        Start-Sleep -Milliseconds 250
+        Start-Sleep -Milliseconds 500
+        if ($proc.HasExited) {
+            throw "gui process exited early with code $($proc.ExitCode)"
+        }
         $hwnd = [UiShot]::FindWindowW($ClassName, $null)
         if ($hwnd -ne [IntPtr]::Zero) { break }
     }
     if ($hwnd -eq [IntPtr]::Zero) {
+        Write-Host "top-level windows visible to this session:"
+        [UiShot]::ListWindows() | Select-Object -First 40 | ForEach-Object { Write-Host "  $_" }
         throw "window class '$ClassName' not found within ${TimeoutSec}s"
     }
 
