@@ -102,7 +102,7 @@ try {
         if ($proc.HasExited) {
             throw "gui process exited early with code $($proc.ExitCode)"
         }
-        $hwnd = [UiShot]::FindWindowW($ClassName, $null)
+        $hwnd = [UiShot]::FindWindowW($ClassName, [NullString]::Value)
         if ($hwnd -ne [IntPtr]::Zero) { break }
     }
     if ($hwnd -eq [IntPtr]::Zero) {
