@@ -1,0 +1,123 @@
+#Requires -Version 5.1
+<#
+.SYNOPSIS
+    Launch keyclaim-gui.exe and capture its window into a PNG.
+
+.DESCRIPTION
+    Used by CI to keep docs/ui.png current. PrintWindow renders the window into an
+    offscreen device context, so this works without an interactive desktop session.
+
+    All text in this file is intentionally ASCII: Windows PowerShell 5.1 decodes
+    UTF-8 scripts as ANSI and turns non-ASCII comments into parse errors.
+
+.EXAMPLE
+    pwsh -File scripts/capture-ui.ps1 -Exe target/release/keyclaim-gui.exe -Out docs/ui.png
+#>
+[CmdletBinding()]
+param(
+    [string]$Exe = "target\release\keyclaim-gui.exe",
+    [string]$Out = "docs\ui.png",
+    [string]$ClassName = "KeyClaimMain",
+    [int]$TimeoutSec = 30
+)
+
+$ErrorActionPreference = "Stop"
+
+if (-not (Test-Path $Exe)) { throw "exe not found: $Exe" }
+$Exe = (Resolve-Path $Exe).Path
+
+$outDir = Split-Path -Parent $Out
+if ($outDir -and -not (Test-Path $outDir)) {
+    New-Item -ItemType Directory -Path $outDir -Force | Out-Null
+}
+
+Add-Type -AssemblyName System.Drawing
+
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+
+public static class UiShot {
+    [StructLayout(LayoutKind.Sequential)]
+    public struct RECT { public int Left, Top, Right, Bottom; }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern IntPtr FindWindowW(string lpClassName, string lpWindowName);
+
+    [DllImport("user32.dll")]
+    public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+
+    [DllImport("user32.dll")]
+    public static extern bool PrintWindow(IntPtr hWnd, IntPtr hdcBlt, uint nFlags);
+
+    [DllImport("user32.dll")]
+    public static extern bool SetProcessDPIAware();
+}
+"@
+
+$null = [UiShot]::SetProcessDPIAware()
+
+function Test-Blank {
+    param([System.Drawing.Bitmap]$Bmp, [int]$W, [int]$H)
+    $pixels = @(
+        $Bmp.GetPixel(4, 4),
+        $Bmp.GetPixel([int]($W / 2), [int]($H / 2)),
+        $Bmp.GetPixel($W - 4, $H - 4),
+        $Bmp.GetPixel([int]($W / 2), 30)
+    )
+    $lit = @($pixels | Where-Object { $_.R -gt 8 -or $_.G -gt 8 -or $_.B -gt 8 }).Count
+    return ($lit -eq 0)
+}
+
+$proc = Start-Process -FilePath $Exe -PassThru
+try {
+    $hwnd = [IntPtr]::Zero
+    $deadline = (Get-Date).AddSeconds($TimeoutSec)
+    while ((Get-Date) -lt $deadline) {
+        Start-Sleep -Milliseconds 250
+        $hwnd = [UiShot]::FindWindowW($ClassName, $null)
+        if ($hwnd -ne [IntPtr]::Zero) { break }
+    }
+    if ($hwnd -eq [IntPtr]::Zero) {
+        throw "window class '$ClassName' not found within ${TimeoutSec}s"
+    }
+
+    # give STATIC/EDIT/SysListView32 a moment to paint
+    Start-Sleep -Milliseconds 1500
+
+    $r = [UiShot+RECT]::new()
+    if (-not [UiShot]::GetWindowRect($hwnd, [ref]$r)) { throw "GetWindowRect failed" }
+    $w = $r.Right - $r.Left
+    $h = $r.Bottom - $r.Top
+    if ($w -lt 200 -or $h -lt 200) { throw "unexpected window size ${w}x${h}" }
+
+    $shot = $null
+    foreach ($flag in 2, 0) {
+        $bmp = New-Object System.Drawing.Bitmap $w, $h
+        $g = [System.Drawing.Graphics]::FromImage($bmp)
+        try {
+            $hdc = $g.GetHdc()
+            try { $null = [UiShot]::PrintWindow($hwnd, $hdc, [uint32]$flag) }
+            finally { $g.ReleaseHdc($hdc) }
+        }
+        finally { $g.Dispose() }
+
+        if (Test-Blank -Bmp $bmp -W $w -H $h) {
+            Write-Host "PrintWindow flag=$flag produced a blank image, retrying"
+            $bmp.Dispose()
+            continue
+        }
+        $shot = $bmp
+        break
+    }
+    if (-not $shot) { throw "could not capture a non-blank window image" }
+
+    $shot.Save($Out, [System.Drawing.Imaging.ImageFormat]::Png)
+    $shot.Dispose()
+    Write-Host "wrote $Out (${w}x${h})"
+}
+finally {
+    if ($proc -and -not $proc.HasExited) {
+        Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+    }
+}
