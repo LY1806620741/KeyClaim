@@ -22,12 +22,10 @@ jobs:
 
       # 抓一张真实界面图，README 里引用的就是 docs/ui.png
       - name: Capture UI screenshot
-        continue-on-error: true
         run: pwsh -File scripts/capture-ui.ps1 -Exe target/release/keyclaim-gui.exe -Out docs/ui.png
 
       - name: Commit screenshot
         if: github.event_name == 'push'
-        continue-on-error: true
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -35,6 +33,14 @@ jobs:
           if (git diff --cached --quiet) { Write-Host "screenshot unchanged"; exit 0 }
           git commit -m "docs: refresh UI screenshot [skip ci]"
           git push
+
+      - name: Upload screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-screenshot
+          if-no-files-found: warn
+          path: docs/ui.png
 
       - uses: actions/upload-artifact@v4
         with:
