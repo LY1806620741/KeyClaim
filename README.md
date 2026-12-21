@@ -9,7 +9,7 @@
 
 <img src="docs/ui.png" alt="KeyClaim UI" width="720">
 
-<sub>界面截图由 CI 在每次构建后自动抓取并提交，始终对应当前代码。 / The screenshot is captured and committed by CI on every build, so it always matches the current code.</sub>
+<sub>截图由 CI 在每次构建后自动抓取并提交（中文 / 英文各一张），始终对应当前代码。 / Screenshots are captured and committed by CI on every build, in both Chinese and English.</sub>
 
 [中文](#中文) · [English](#english)
 
@@ -48,7 +48,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1 -Autostart   # �
 
 | 步骤 | 操作 |
 |---|---|
-| 1 | 「目标组合键」填 `ctrl+alt+f`，逗号分隔可填多个 |
+| 1 | 「目标组合键」填 `ctrl+shift+f`，逗号分隔可填多个 |
 | 2 | 点「检测冲突」——**先把输入法切到中文**，1~2 秒内别碰键鼠 |
 | 3 | 勾选要接管的行，或点「勾选全部被抢占项」 |
 | 4 | 确认「生效进程」→ 点「开始接管」 |
@@ -62,10 +62,11 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1 -Autostart   # �
 `%APPDATA%\KeyClaim\config.ini`，界面上改了什么都会自动写回：
 
 ```ini
-keys = ctrl+alt+f
+keys = ctrl+shift+f
 procs = java.exe, idea64.exe, code.exe
 autostart = 0
 tray = 1
+lang = auto
 ```
 
 | 键 | 含义 |
@@ -74,13 +75,16 @@ tray = 1
 | `procs` | 仅当前台进程在此列表时接管 |
 | `autostart` | 开机自启，`1` 开 `0` 关 |
 | `tray` | 关闭窗口时最小化到托盘 |
+| `lang` | 界面语言：`auto` 跟随系统 / `zh` / `en` |
+
+界面语言默认跟随系统：系统显示语言是中文就显示中文，其他语言一律英文。右上角「中文 / English」按钮可随时手动切换，选择会写进配置，之后不再跟随系统。
 
 启动参数：`--tray` 启动即隐藏，`--guard` 立刻按配置接管。
 
 命令行版（无界面，适合脚本）：
 
 ```text
-keyclaim detect [--keys ctrl+alt+f]          # 只检测，有键被抢占时返回码 1
+keyclaim detect [--keys ctrl+shift+f]          # 只检测，有键被抢占时返回码 1
 keyclaim guard  [--keys ...] [--procs ...]   # 接管，Ctrl+Alt+Q 退出
 ```
 
@@ -105,7 +109,9 @@ keyclaim guard  [--keys ...] [--procs ...]   # 接管，Ctrl+Alt+Q 退出
 
 ## English
 
-Press `Ctrl+Alt+F` in your IDE and the IME eats the key before the IDE ever sees it. Windows has **no per-application hotkey priority**: IMEs, GPU drivers and resident utilities consume the event before `WM_KEYDOWN` reaches your window. Editing the IDE keymap doesn't help, and fixing it inside the IME has to be redone on every machine.
+<img src="docs/ui-en.png" alt="KeyClaim UI (English)" width="720">
+
+Press `Ctrl+Shift+F` in your IDE and the IME eats the key before the IDE ever sees it. Windows has **no per-application hotkey priority**: IMEs, GPU drivers and resident utilities consume the event before `WM_KEYDOWN` reaches your window. Editing the IDE keymap doesn't help, and fixing it inside the IME has to be redone on every machine.
 
 KeyClaim intercepts one layer earlier — **after RawInputThread, before the application message loop** — and only for the processes you list.
 
@@ -134,7 +140,7 @@ Build from source: `cargo build --release` (Rust stable).
 
 ### Usage
 
-1. Set **Target keys** to `ctrl+alt+f` (comma-separated for several).
+1. Set **Target keys** to `ctrl+shift+f` (comma-separated for several).
 2. Click **Detect conflicts** — switch your IME to Chinese first, and don't touch the keyboard for a second.
 3. Tick the rows you want to claim, or click **Tick all stolen keys**.
 4. Check the **Target processes** list, then click **Start claiming**.
@@ -146,18 +152,21 @@ Only windows belonging to the listed processes (defaults: `java.exe`, `idea64.ex
 `%APPDATA%\KeyClaim\config.ini`, rewritten automatically by the GUI:
 
 ```ini
-keys = ctrl+alt+f
+keys = ctrl+shift+f
 procs = java.exe, idea64.exe, code.exe
 autostart = 0
 tray = 1
+lang = auto
 ```
 
-`keys` — target combinations; `procs` — claim only in these foreground processes; `autostart` — run at login; `tray` — minimize to tray on close.
+`keys` — target combinations; `procs` — claim only in these foreground processes; `autostart` — run at login; `tray` — minimize to tray on close; `lang` — `auto` follows the system, or `zh` / `en`.
+
+The UI follows the Windows display language on first run: Chinese systems get the Chinese UI, everything else gets English. The **中文 / English** button in the top-right corner switches at any time, and the choice is written to the config so it stops following the system.
 
 Flags: `--tray` starts hidden, `--guard` claims on startup. CLI build (no GUI):
 
 ```text
-keyclaim detect [--keys ctrl+alt+f]          # detect only, exit code 1 if any key is stolen
+keyclaim detect [--keys ctrl+shift+f]          # detect only, exit code 1 if any key is stolen
 keyclaim guard  [--keys ...] [--procs ...]   # claim, Ctrl+Alt+Q to quit
 ```
 

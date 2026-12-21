@@ -18,7 +18,9 @@ param(
     [string]$Exe = "target\release\keyclaim-gui.exe",
     [string]$Out = "docs\ui.png",
     [string]$ClassName = "KeyClaimMain",
-    [int]$TimeoutSec = 30
+    [int]$TimeoutSec = 30,
+    # UI language to capture: zh | en | auto. Written to config.ini before launch.
+    [string]$Lang = "zh"
 )
 
 $ErrorActionPreference = "Stop"
@@ -91,6 +93,18 @@ function Test-Blank {
     )
     $lit = @($pixels | Where-Object { $_.R -gt 8 -or $_.G -gt 8 -or $_.B -gt 8 }).Count
     return ($lit -eq 0)
+}
+
+if ($Lang) {
+    $cfgDir = Join-Path $env:APPDATA "KeyClaim"
+    New-Item -ItemType Directory -Force -Path $cfgDir | Out-Null
+    $cfgFile = Join-Path $cfgDir "config.ini"
+    $lines = @()
+    if (Test-Path $cfgFile) {
+        $lines = @(Get-Content $cfgFile | Where-Object { $_ -notmatch '^\s*lang\s*=' })
+    }
+    $lines += "lang = $Lang"
+    Set-Content -Path $cfgFile -Value $lines -Encoding ascii
 }
 
 $proc = Start-Process -FilePath $Exe -PassThru

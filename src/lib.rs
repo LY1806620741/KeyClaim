@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Globalization::GetUserDefaultUILanguage;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
@@ -320,9 +321,55 @@ pub fn hits() -> usize {
     HITS.load(Ordering::Relaxed)
 }
 
+
+
+// ---------------------------------------------------------------- 界面语言
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Lang {
+    Zh,
+    En,
+}
+
+static LANG_EN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// 当前界面语言。
+pub fn lang() -> Lang {
+    if LANG_EN.load(Ordering::Relaxed) {
+        Lang::En
+    } else {
+        Lang::Zh
+    }
+}
+
+pub fn set_lang(l: Lang) {
+    LANG_EN.store(l == Lang::En, Ordering::Relaxed);
+}
+
+/// 系统显示语言（用户语言）：中文系返回 Zh，其余一律 En。
+pub fn system_lang() -> Lang {
+    let id = unsafe { GetUserDefaultUILanguage() };
+    const LANG_CHINESE: u16 = 0x04;
+    if id & 0x03FF == LANG_CHINESE {
+        Lang::Zh
+    } else {
+        Lang::En
+    }
+}
+
+/// 按配置定语言：auto 跟随系统，zh/en 强制。
+pub fn apply_lang(cfg: &Config) {
+    let l = match cfg.lang.as_str() {
+        "zh" => Lang::Zh,
+        "en" => Lang::En,
+        _ => system_lang(),
+    };
+    set_lang(l);
+}
+
 // ---------------------------------------------------------------- 配置
 
-pub const DEFAULT_KEYS: &str = "ctrl+alt+f";
+pub const DEFAULT_KEYS: &str = "ctrl+shift+f";
 
 pub const DEFAULT_PROCS: &str = "java.exe, idea64.exe, goland64.exe, pycharm64.exe, webstorm64.exe, clion64.exe, rider64.exe, datagrip64.exe, rustrover64.exe, studio64.exe";
 
@@ -350,6 +397,8 @@ pub struct Config {
     pub autostart: bool,
     /// 关闭窗口时最小化到托盘
     pub tray: bool,
+    /// 界面语言：auto（跟随系统）/ zh / en
+    pub lang: String,
 }
 
 impl Default for Config {
@@ -359,6 +408,7 @@ impl Default for Config {
             procs: DEFAULT_PROCS.to_string(),
             autostart: false,
             tray: true,
+            lang: "auto".to_string(),
         }
     }
 }
@@ -417,6 +467,7 @@ impl Config {
                 "procs" if !v.is_empty() => c.procs = v.to_string(),
                 "autostart" => c.autostart = truthy(v),
                 "tray" => c.tray = truthy(v),
+                "lang" => c.lang = v.to_ascii_lowercase(),
                 _ => {}
             }
         }
@@ -430,18 +481,21 @@ impl Config {
         }
         let body = format!(
             "# keyclaim 配置\n\
-             # keys   —— 目标组合键，逗号分隔，例如 ctrl+alt+f, ctrl+shift+m\n\
+             # keys   —— 目标组合键，逗号分隔，例如 ctrl+shift+f, ctrl+alt+m\n\
              # procs  —— 仅当前台进程属于这些进程时接管\n\
              # autostart —— 1 开机自启\n\
              # tray   —— 1 关闭窗口时最小化到托盘\n\
+             # lang   —— auto 跟随系统语言 / zh 中文 / en English\n\
              keys = {}\n\
              procs = {}\n\
              autostart = {}\n\
-             tray = {}\n",
+             tray = {}\n\
+             lang = {}\n",
             self.keys,
             self.procs,
             self.autostart as u8,
-            self.tray as u8
+            self.tray as u8,
+            self.lang
         );
         std::fs::write(p, body)
     }
