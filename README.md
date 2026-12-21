@@ -100,7 +100,7 @@ keyclaim guard  [--keys ...] [--procs ...]   # 接管，Ctrl+Alt+Q 退出
 
 ### 限制
 
-- 只支持「修饰键 + 单个主键」，不支持多段序列
+- 只支持「修饰键 + 单个主键」，主键限字母、数字、`F1`–`F24`；不支持 `Tab`/`Enter` 这类命名键，也不支持多段序列
 - 界面是纯 Win32 手写，不跟随系统深色模式
 - 依赖目标程序处理 `WM_KEYDOWN`；JetBrains、Electron、Win32 原生程序已验证
 - 仅 Windows x64，未适配 ARM64
@@ -182,7 +182,7 @@ keyclaim guard  [--keys ...] [--procs ...]   # claim, Ctrl+Alt+Q to quit
 
 ### Limitations
 
-- Modifier + single key only, no multi-step sequences
+- Modifier + single key; the key must be a letter, digit or `F1`–`F24` (no `Tab`/`Enter`), and no multi-step sequences
 - Hand-written Win32 UI, no dark mode
 - Requires the target app to handle `WM_KEYDOWN`; verified with JetBrains, Electron and native Win32 apps
 - Windows x64 only, no ARM64 build

@@ -657,7 +657,8 @@ mod tests {
         assert!(v[0].1.is_some());
         assert!(v[1].1.is_none(), "非法项要保留原文以便界面提示");
         assert!(v[2].1.is_some());
-        assert!(v[3].1.is_some(), "tab 是合法单键");
+        // 主键只认单个字母、数字与 F1-F24；Tab/Enter 这类命名键不支持
+        assert!(v[3].1.is_none(), "命名键（tab/enter/space）不在支持范围内");
     }
 
     #[test]
