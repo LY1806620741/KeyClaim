@@ -1,0 +1,10 @@
+/target
+**/*.rs.bk
+*.pdb
+*.res.o
+/assets/icon_raw.png
+.DS_Store
+/manifests
+/manifests-local
+/dist
+*.zip

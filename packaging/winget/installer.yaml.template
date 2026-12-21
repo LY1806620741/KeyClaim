@@ -1,0 +1,25 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
+PackageIdentifier: __IDENTIFIER__
+PackageVersion: __VERSION__
+Platform:
+  - Windows.Desktop
+MinimumOSVersion: 10.0.0.0
+InstallerType: zip
+NestedInstallerType: portable
+NestedInstallerFiles:
+  - RelativeFilePath: keyclaim-gui.exe
+    PortableCommandAlias: keyclaim-gui
+  - RelativeFilePath: keyclaim.exe
+    PortableCommandAlias: keyclaim
+InstallModes:
+  - silent
+  - silentWithProgress
+UpgradeBehavior: install
+ReleaseDate: __DATE__
+Installers:
+  - Architecture: x64
+    Scope: user
+    InstallerUrl: https://github.com/__REPO__/releases/download/v__VERSION__/keyclaim-__VERSION__-windows-x64.zip
+    InstallerSha256: __SHA256__
+ManifestType: installer
+ManifestVersion: 1.6.0

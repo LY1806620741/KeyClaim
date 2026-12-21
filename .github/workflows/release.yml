@@ -1,0 +1,133 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version without the leading v (e.g. 0.1.0). Ignored when pushing a tag."
+        required: false
+        default: "0.1.0"
+
+permissions:
+  contents: write
+
+env:
+  # Change this if your identifier differs; keep it in sync with packaging/winget templates.
+  WINGET_IDENTIFIER: HuangJunjie.KeyClaim
+
+jobs:
+  release:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-release-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Resolve version
+        id: ver
+        shell: pwsh
+        run: |
+          $v = ""
+          if ("${{ github.ref_type }}" -eq "tag") {
+            $v = "${{ github.ref_name }}" -replace '^[vV]', ''
+          } elseif ("${{ github.event.inputs.version }}") {
+            $v = "${{ github.event.inputs.version }}" -replace '^[vV]', ''
+          }
+          if (-not $v) { $v = "0.0.0" }
+          if ($v -notmatch '^\d+\.\d+\.\d+([\-.].+)?$') {
+            throw "Invalid version: $v"
+          }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          Write-Host "version = $v"
+
+      - name: Build
+        run: cargo build --release --verbose
+
+      - name: Package
+        id: pack
+        shell: pwsh
+        run: |
+          $v = "${{ steps.ver.outputs.version }}"
+          New-Item -ItemType Directory -Path dist -Force | Out-Null
+          Copy-Item target/release/keyclaim-gui.exe dist/
+          Copy-Item target/release/keyclaim.exe dist/
+          Copy-Item scripts/install.ps1, scripts/uninstall.ps1, README.md, LICENSE dist/
+          $zip = "keyclaim-$v-windows-x64.zip"
+          Compress-Archive -Path dist/* -DestinationPath $zip -Force
+          $h = (Get-FileHash $zip -Algorithm SHA256).Hash
+          Write-Host "sha256 = $h"
+          "zip=$zip" >> $env:GITHUB_OUTPUT
+          "sha256=$h" >> $env:GITHUB_OUTPUT
+
+      - name: Generate winget manifests
+        shell: pwsh
+        run: |
+          ./scripts/gen-winget-manifest.ps1 `
+            -Version "${{ steps.ver.outputs.version }}" `
+            -Sha256 "${{ steps.pack.outputs.sha256 }}" `
+            -Repo "${{ github.repository }}" `
+            -Identifier "$env:WINGET_IDENTIFIER" `
+            -OutDir manifests
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: keyclaim-${{ steps.ver.outputs.version }}
+          path: |
+            ${{ steps.pack.outputs.zip }}
+            dist/*.exe
+            manifests/*.yaml
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: keyclaim v${{ steps.ver.outputs.version }}
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('v{0}', steps.ver.outputs.version) }}
+          files: |
+            ${{ steps.pack.outputs.zip }}
+            dist/keyclaim-gui.exe
+            dist/keyclaim.exe
+            manifests/*.yaml
+          generate_release_notes: true
+          body: |
+            ## 安装
+
+            **winget**（发布到 winget-pkgs 后可用）：
+            ```powershell
+            winget install ${{ env.WINGET_IDENTIFIER }}
+            ```
+
+            **脚本安装**（下载 zip 后解压）：
+            ```powershell
+            powershell -ExecutionPolicy Bypass -File .\install.ps1
+            ```
+
+            **单文件**：直接下 `keyclaim-gui.exe` 双击运行。
+
+            `SHA256(keyclaim-${{ steps.ver.outputs.version }}-windows-x64.zip) = ${{ steps.pack.outputs.sha256 }}`
+
+      # Optional: open a PR against microsoft/winget-pkgs automatically.
+      # Needs a repo secret WINGET_TOKEN (classic PAT, public_repo scope) whose account
+      # already owns a fork of microsoft/winget-pkgs.
+      - name: Submit to winget-pkgs
+        if: ${{ github.ref_type == 'tag' && secrets.WINGET_TOKEN != '' }}
+        uses: vedantmgoyal2009/winget-releaser@v2
+        with:
+          identifier: ${{ env.WINGET_IDENTIFIER }}
+          version: ${{ steps.ver.outputs.version }}
+          installers-regex: '\.zip$'
+          token: ${{ secrets.WINGET_TOKEN }}
+          release-tag: ${{ github.ref_name }}

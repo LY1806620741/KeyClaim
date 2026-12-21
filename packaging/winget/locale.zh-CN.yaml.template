@@ -1,0 +1,25 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+PackageIdentifier: __IDENTIFIER__
+PackageVersion: __VERSION__
+PackageLocale: zh-CN
+Publisher: Huang Junjie
+PublisherUrl: https://github.com/__OWNER__
+PublisherSupportUrl: https://github.com/__REPO__/issues
+PackageName: KeyClaim
+PackageUrl: https://github.com/__REPO__
+License: MIT
+LicenseUrl: https://github.com/__REPO__/blob/main/LICENSE
+Copyright: Copyright (c) 2026 keyclaim contributors
+ShortDescription: 检测并接管被输入法或其他软件抢占的 Windows 全局快捷键，仅在指定程序位于前台时生效。
+Description: "一个极小的 Windows 全局快捷键冲突检测与接管工具。先用内建探针窗口判断某个组合键能否送达应用层，据此定位是输入法、显卡驱动还是其他常驻软件抢先消费了按键；再用低级键盘钩子在白名单程序位于前台时吞掉原始事件并投递等效窗口消息，让 IDE 正常响应、输入法收不到该组合键。不修改任何输入法配置与注册表热键，退出即完全恢复。"
+Moniker: keyclaim
+Tags:
+  - hotkey
+  - keyboard
+  - shortcut
+  - ime
+  - input-method
+  - ide
+ReleaseNotesUrl: https://github.com/__REPO__/releases/tag/v__VERSION__
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0
