@@ -59,7 +59,8 @@ public static class UiCtl {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern IntPtr SendMessageW(IntPtr h, uint msg, IntPtr wp, IntPtr lp);
 
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    // 方法名不能和导出名同名（SendMessageW 已被上面的 IntPtr 重载占用），用 EntryPoint 指回
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageW")]
     public static extern IntPtr SendMessageStr(IntPtr h, uint msg, IntPtr wp, string lp);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
