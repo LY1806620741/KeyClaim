@@ -218,21 +218,21 @@ cargo test --release --lib
 
 每次 push / PR 在 Windows runner 上跑三层：
 
-1. **单元测试**（19 项）：热键解析、进程列表归一化、配置解析与写出往返、默认值（`ctrl+shift+f`、JetBrains 进程表）、语言判定
+1. **单元测试**（27 项）：热键解析、进程列表归一化、配置解析与写出往返、默认值（`ctrl+shift+f`、JetBrains 进程表）、语言判定，以及**接管判定**（注入事件必放行、修饰键需完全匹配、进程必须白名单内）
 2. **界面冒烟**（`scripts/ui-test.ps1`）：启动 GUI，用 `WM_COMMAND` 点「检测冲突」，真的跑完解析 → 探针窗口 → `SendInput` → 结果回填，断言日志出现完成行与判定；再点语言按钮，断言标题在两种语言间切换
 3. **截图断言**（`scripts/capture-ui.ps1`）：抓中英两张图，断言各自的窗口标题语言正确
 
 默认值被改、语言失效、检测链路跑不通，构建立刻失败。
 
-**测不到的部分**：钩子真的吞掉物理按键。生产代码按设计忽略 `LLKHF_INJECTED` 事件（否则自己的探针注入会被自己吞掉），而 CI 只能注入，所以这条只能人工验。
+**边界**：钩子的判定逻辑（该不该吞）已被单测覆盖；剩下的「系统真的把物理按键交到钩子手里」只能人工验——生产代码按设计忽略 `LLKHF_INJECTED` 事件，而 CI 只能注入。
 
 Three layers on every push / PR, on a Windows runner:
 
-1. **Unit tests** (19): hotkey parsing, process list, config round-trip, defaults, language mapping
+1. **Unit tests** (27): hotkey parsing, process list, config round-trip, defaults, language mapping, and the **claim decision** (injected events always pass, modifiers must match exactly, process must be allowlisted)
 2. **UI smoke test** (`scripts/ui-test.ps1`): launches the GUI, sends `WM_COMMAND` to hit "Detect conflicts" and lets the real pipeline run (parse → probe window → `SendInput` → results), asserting the log reaches the completion line with a verdict; then hits the language button and asserts the title flips both ways
 3. **Screenshot assertions** (`scripts/capture-ui.ps1`): captures both language variants and checks each window title
 
-**What CI cannot cover**: the keyboard hook actually swallowing a physical key. The production code ignores `LLKHF_INJECTED` events by design (otherwise the probe's own injection would be swallowed), and CI can only inject — that path stays a manual check.
+**Boundary**: the claim *decision* is unit-tested; whether Windows really hands a physical key to the hook stays a manual check, since the production code ignores `LLKHF_INJECTED` events by design and CI can only inject.
 
 ## License
 

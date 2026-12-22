@@ -254,11 +254,48 @@ pub static GUARD_TARGETS: Mutex<Vec<Hotkey>> = Mutex::new(Vec::new());
 pub static GUARD_PROCS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 pub static HITS: AtomicUsize = AtomicUsize::new(0);
 
-fn proc_matched(name: &str) -> bool {
-    match GUARD_PROCS.lock() {
-        Ok(list) => list.iter().any(|p| p == name),
-        Err(_) => false,
+/// 按键消息是否属于按下/抬起：Some(true) 按下，Some(false) 抬起，None 其他一律不管。
+pub fn key_event_kind(msg: u32) -> Option<bool> {
+    match msg {
+        WM_KEYDOWN | WM_SYSKEYDOWN => Some(true),
+        WM_KEYUP | WM_SYSKEYUP => Some(false),
+        _ => None,
     }
+}
+
+/// 键是否是目标之一，且当前修饰键状态与之完全一致（不多不少）。
+pub fn key_matches(vk: u32, mods: u8, targets: &[Hotkey]) -> bool {
+    targets.iter().any(|h| h.vk == vk && h.mods == mods)
+}
+
+/// 前台进程是否在生效名单里。取不到进程名（系统窗口等）一律当作不在。
+pub fn proc_allowed(exe: Option<&str>, procs: &[String]) -> bool {
+    match exe {
+        Some(name) => procs.iter().any(|p| p == name),
+        None => false,
+    }
+}
+
+/// 一次按键的完整判定：吞掉（并转发给前台窗口）还是放行。
+///
+/// 四条规则缺一不可，顺序也有讲究：
+/// 1. 注入事件一律放行 —— 否则本程序探测用的 SendInput 会被自己吞掉，检测永远失败
+/// 2. 只认按下/抬起
+/// 3. 键与修饰键状态必须完全匹配目标（半按 Ctrl+Shift 不该触发 Ctrl+Shift+F）
+/// 4. 前台进程必须在白名单，避免全局吞键
+pub fn should_claim(
+    injected: bool,
+    msg: u32,
+    vk: u32,
+    mods: u8,
+    foreground: Option<&str>,
+    targets: &[Hotkey],
+    procs: &[String],
+) -> bool {
+    if injected || key_event_kind(msg).is_none() {
+        return false;
+    }
+    key_matches(vk, mods, targets) && proc_allowed(foreground, procs)
 }
 
 unsafe extern "system" fn ll_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -266,15 +303,17 @@ unsafe extern "system" fn ll_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT 
         let info = &*(lp.0 as *const KBDLLHOOKSTRUCT);
         // 只处理物理按键，忽略注入事件（含本程序自己的探测注入）。
         if info.flags.0 & LLKHF_INJECTED.0 == 0 {
-            let is_down = wp.0 as u32 == WM_KEYDOWN || wp.0 as u32 == WM_SYSKEYDOWN;
-            let is_up = wp.0 as u32 == WM_KEYUP || wp.0 as u32 == WM_SYSKEYUP;
-            if is_down || is_up {
+            if let Some(is_down) = key_event_kind(wp.0 as u32) {
                 let m = mods_down();
-                let hit = match GUARD_TARGETS.lock() {
-                    Ok(t) => t.iter().any(|h| h.vk == info.vkCode && h.mods == m),
-                    Err(_) => false,
+                let targets = GUARD_TARGETS.lock();
+                let procs = GUARD_PROCS.lock();
+                let (Ok(targets), Ok(procs)) = (targets, procs) else {
+                    return CallNextHookEx(HHOOK::default(), code, wp, lp);
                 };
-                if hit && foreground_exe().map(|e| proc_matched(&e)).unwrap_or(false) {
+                // 先在锁内做便宜的键匹配，命中后才去查前台进程（OpenProcess 比一次比较贵得多）
+                let hit = key_matches(info.vkCode, m, &targets);
+                let exe = if hit { foreground_exe() } else { None };
+                if should_claim(false, wp.0 as u32, info.vkCode, m, exe.as_deref(), &targets, &procs) {
                     let hwnd = GetForegroundWindow();
                     if hwnd.0 != 0 {
                         let scan = info.scanCode as isize;
@@ -769,6 +808,148 @@ mod tests {
         assert_eq!(back.autostart, c.autostart);
         assert_eq!(back.tray, c.tray);
         assert_eq!(back.lang, c.lang);
+    }
+
+
+    // ---- 钩子判定：接管的安全边界，错了就是全局吞键 ----
+
+    fn targets() -> Vec<Hotkey> {
+        vec![parse_hotkey("ctrl+shift+f").unwrap()]
+    }
+
+    fn procs() -> Vec<String> {
+        vec!["idea64.exe".to_string(), "java.exe".to_string()]
+    }
+
+    #[test]
+    fn claim_matches_target_key_in_allowed_process() {
+        assert!(should_claim(
+            false,
+            WM_KEYDOWN,
+            'F' as u32,
+            1 | 2,
+            Some("idea64.exe"),
+            &targets(),
+            &procs()
+        ));
+        // 抬起也要吞，否则目标程序会收到孤立的 KEYUP
+        assert!(should_claim(
+            false,
+            WM_KEYUP,
+            'F' as u32,
+            1 | 2,
+            Some("java.exe"),
+            &targets(),
+            &procs()
+        ));
+    }
+
+    #[test]
+    fn never_claims_injected_events() {
+        // 这条错了就是死循环：自己的探测注入被自己吞掉，检测永远失败
+        for msg in [WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP] {
+            assert!(
+                !should_claim(true, msg, 'F' as u32, 1 | 2, Some("idea64.exe"), &targets(), &procs()),
+                "注入事件必须放行"
+            );
+        }
+    }
+
+    #[test]
+    fn passes_non_key_messages() {
+        assert!(!should_claim(
+            false,
+            0x0200, // WM_MOUSEMOVE
+            'F' as u32,
+            1 | 2,
+            Some("idea64.exe"),
+            &targets(),
+            &procs()
+        ));
+    }
+
+    #[test]
+    fn passes_other_keys() {
+        // 只吞目标键，其余（含修饰键本身）必须放行
+        for vk in ['G' as u32, 'F' as u32 + 1, 0x11, 0x10] {
+            assert!(
+                !should_claim(false, WM_KEYDOWN, vk, 1 | 2, Some("idea64.exe"), &targets(), &procs()),
+                "VK {vk:#x} 不该被吞"
+            );
+        }
+    }
+
+    #[test]
+    fn requires_exact_modifier_state() {
+        let cases = [
+            (2u8, "只按了 Shift"),
+            (1u8, "只按了 Ctrl"),
+            (1 | 2 | 4, "多按了 Alt"),
+            (0, "没按修饰键"),
+        ];
+        for (mods, why) in cases {
+            assert!(
+                !should_claim(false, WM_KEYDOWN, 'F' as u32, mods, Some("idea64.exe"), &targets(), &procs()),
+                "{why} 时不该触发"
+            );
+        }
+    }
+
+    #[test]
+    fn passes_outside_allowlist() {
+        assert!(!should_claim(
+            false,
+            WM_KEYDOWN,
+            'F' as u32,
+            1 | 2,
+            Some("chrome.exe"),
+            &targets(),
+            &procs()
+        ));
+        // 桌面/系统窗口取不到进程名时也要放行
+        assert!(!should_claim(false, WM_KEYDOWN, 'F' as u32, 1 | 2, None, &targets(), &procs()));
+    }
+
+    #[test]
+    fn passes_when_config_is_empty() {
+        assert!(!should_claim(
+            false,
+            WM_KEYDOWN,
+            'F' as u32,
+            1 | 2,
+            Some("idea64.exe"),
+            &[],
+            &procs()
+        ));
+        assert!(!should_claim(
+            false,
+            WM_KEYDOWN,
+            'F' as u32,
+            1 | 2,
+            Some("idea64.exe"),
+            &targets(),
+            &[]
+        ));
+    }
+
+    #[test]
+    fn process_match_is_exact_and_case_sensitive() {
+        // foreground_exe() 已统一转小写，这里保持严格比较即可
+        let p = procs();
+        assert!(proc_allowed(Some("idea64.exe"), &p));
+        assert!(!proc_allowed(Some("IDEA64.EXE"), &p));
+        assert!(!proc_allowed(Some("notidea64.exe"), &p), "不能是子串匹配");
+        assert!(!proc_allowed(None, &p));
+    }
+
+    #[test]
+    fn key_event_kind_covers_four_messages() {
+        assert_eq!(key_event_kind(WM_KEYDOWN), Some(true));
+        assert_eq!(key_event_kind(WM_SYSKEYDOWN), Some(true));
+        assert_eq!(key_event_kind(WM_KEYUP), Some(false));
+        assert_eq!(key_event_kind(WM_SYSKEYUP), Some(false));
+        assert_eq!(key_event_kind(0x0200), None);
+        assert_eq!(key_event_kind(0), None);
     }
 
     // ---- 界面语言 ----
