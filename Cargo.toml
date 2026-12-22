@@ -1,6 +1,6 @@
 [package]
 name = "keyclaim"
-version = "0.2.2"
+version = "0.2.3"
 edition = "2021"
 description = "Detect and take over hotkeys that IMEs / other apps steal from your IDE"
 
