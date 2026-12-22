@@ -66,6 +66,11 @@ public static class UiCtl {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern int GetWindowTextW(IntPtr h, StringBuilder sb, int max);
 
+    // 跨进程读控件文本：GetWindowText 只对顶层窗口标题有效，控件必须走 WM_GETTEXT，
+    // 由 USER32 负责把指针封送到目标进程。
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageW")]
+    public static extern IntPtr SendMessageGetText(IntPtr h, uint msg, IntPtr wp, StringBuilder lp);
+
     [DllImport("user32.dll")]
     public static extern bool IsWindow(IntPtr h);
 
@@ -74,7 +79,13 @@ public static class UiCtl {
     public const uint WM_COMMAND = 0x0111;
 
     public static string Text(IntPtr h) {
-        var sb = new StringBuilder(4096);
+        var sb = new StringBuilder(8192);
+        SendMessageGetText(h, WM_GETTEXT, new IntPtr(sb.Capacity), sb);
+        return sb.ToString();
+    }
+
+    public static string Title(IntPtr h) {
+        var sb = new StringBuilder(512);
         GetWindowTextW(h, sb, sb.Capacity);
         return sb.ToString();
     }
@@ -114,7 +125,7 @@ try {
     if ($hwnd -eq [IntPtr]::Zero) { throw "main window not found" }
     Start-Sleep -Milliseconds 1200
 
-    $title = [UiCtl]::Text($hwnd)
+    $title = [UiCtl]::Title($hwnd)
     Write-Host "window title: $title"
     Check "starts in English" ($title -like "*hotkey*") $title
 
@@ -144,13 +155,13 @@ try {
     # ---- 2. language switch re-renders the window
     [UiCtl]::Command($hwnd, 1012)
     Start-Sleep -Milliseconds 700
-    $t2 = [UiCtl]::Text($hwnd)
+    $t2 = [UiCtl]::Title($hwnd)
     Write-Host "title after switch: $t2"
     Check "switched away from English" ($t2 -notlike "*hotkey*" -and $t2.Length -gt 10) $t2
 
     [UiCtl]::Command($hwnd, 1012)
     Start-Sleep -Milliseconds 700
-    $t3 = [UiCtl]::Text($hwnd)
+    $t3 = [UiCtl]::Title($hwnd)
     Write-Host "title after switch back: $t3"
     Check "switched back to English" ($t3 -like "*hotkey*") $t3
 
