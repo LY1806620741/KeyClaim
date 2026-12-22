@@ -34,6 +34,10 @@ jobs:
           pwsh -File scripts/capture-ui.ps1 -Exe target/release/keyclaim-gui.exe -Out docs/ui-en.png -Lang en `
             -ExpectTitle "hotkey conflict detector"
 
+      # 真实界面回归：走 WM_COMMAND 跑一遍「检测冲突」和语言切换，断言日志与标题
+      - name: UI smoke test
+        run: pwsh -File scripts/ui-test.ps1 -Exe target/release/keyclaim-gui.exe
+
       - name: Commit screenshot
         if: github.event_name == 'push'
         run: |
